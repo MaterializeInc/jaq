@@ -66,6 +66,18 @@ pub enum Val {
     Obj(Rc<Map<Val, Val>>),
 }
 
+#[cfg(feature = "fixed-seed")]
+#[test]
+fn map_seed_fixed() {
+    use core::hash::{BuildHasher, Hash, Hasher};
+    let hash = |m: Map| {
+        let mut h = m.hasher().build_hasher();
+        1.hash(&mut h);
+        h.finish()
+    };
+    assert_eq!(hash(Map::default()), hash(Map::default()))
+}
+
 #[cfg(feature = "sync")]
 #[test]
 fn val_send_sync() {
@@ -114,7 +126,11 @@ impl Type {
 }
 
 /// Order-preserving map
+#[cfg(not(feature = "fixed-seed"))]
 pub type Map<K = Val, V = K> = indexmap::IndexMap<K, V, foldhash::fast::RandomState>;
+/// Order-preserving map, hashed with a fixed seed
+#[cfg(feature = "fixed-seed")]
+pub type Map<K = Val, V = K> = indexmap::IndexMap<K, V, foldhash::fast::FixedState>;
 
 /// Error that can occur during filter execution.
 pub type Error = jaq_core::Error<Val>;

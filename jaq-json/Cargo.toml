@@ -14,6 +14,7 @@ rust-version = "1.70"
 [features]
 default = ["std"]
 sync = []
+fixed-seed = []
 std = ["hifijson/std", "jaq-core/std", "jaq-std/std"]
 serde = ["serde_core"]
 
