@@ -114,7 +114,11 @@ impl Type {
 }
 
 /// Order-preserving map
-pub type Map<K = Val, V = K> = indexmap::IndexMap<K, V, foldhash::fast::RandomState>;
+///
+/// The hasher has a fixed seed, so that a program gives the same output for the same input
+/// in every run: an integer and a float key can compare equal but hash differently, and
+/// which of them a lookup finds then depends on the seed.
+pub type Map<K = Val, V = K> = indexmap::IndexMap<K, V, foldhash::fast::FixedState>;
 
 /// Error that can occur during filter execution.
 pub type Error = jaq_core::Error<Val>;
