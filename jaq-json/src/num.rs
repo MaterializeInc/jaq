@@ -6,7 +6,7 @@ use core::cmp::Ordering;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 use num_bigint::{BigInt, BigUint, Sign};
-use num_traits::cast::ToPrimitive;
+use num_traits::cast::{FromPrimitive, ToPrimitive};
 
 /// Integer / decimal number.
 ///
@@ -289,6 +289,8 @@ impl Hash for Num {
             Self::Float(f) => {
                 state.write_u8(0);
                 if f.is_finite() {
+                    // hash -0.0 like 0.0, because they are equal
+                    let f = if *f == 0. { 0. } else { *f };
                     f.to_ne_bytes().hash(state);
                 }
             }
@@ -314,6 +316,7 @@ fn hash_nums() {
 
     assert_eq!(h(Num::Int(4096)), h(Num::big_int(4096.into())));
     assert_eq!(h(Num::Float(0.0)), h(Num::Int(0)));
+    assert_eq!(h(Num::Float(-0.0)), h(Num::Int(0)));
     assert_eq!(h(Num::Float(3.0)), h(Num::big_int(3.into())));
 
     assert_ne!(h(Num::Float(0.2)), h(Num::Float(0.4)));
@@ -322,19 +325,48 @@ fn hash_nums() {
     assert_ne!(h(Num::Int(1)), h(Num::Int(2)));
 }
 
+#[test]
+fn cmp_int_float() {
+    use Ordering::{Equal, Greater, Less};
+    let huge = "9".repeat(400);
+    for (i, f, ord) in [
+        ("0", -0.0, Equal),
+        ("1", 1.5, Less),
+        // 2^53 + 1 is the smallest positive integer that is not a float
+        ("9007199254740992", 9007199254740992.0, Equal),
+        ("9007199254740993", 9007199254740992.0, Greater),
+        // the float 1e23 has the value 99999999999999991611392
+        ("99999999999999991611392", 1e23, Equal),
+        ("100000000000000000000000", 1e23, Greater),
+        // an integer that rounds to an infinite float
+        (&huge, f64::INFINITY, Less),
+    ] {
+        let (i, f) = (Num::from_str_radix(i, 10).unwrap(), Num::Float(f));
+        assert_eq!(
+            (i.cmp(&f), f.cmp(&i), i == f),
+            (ord, ord.reverse(), ord.is_eq())
+        );
+        let (i, f, ord) = (-i, -f, ord.reverse());
+        assert_eq!(
+            (i.cmp(&f), f.cmp(&i), i == f),
+            (ord, ord.reverse(), ord.is_eq())
+        );
+    }
+}
+
 impl PartialEq for Num {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Int(x), Self::Int(y)) => x == y,
             (Self::Int(i), Self::Float(f)) | (Self::Float(f), Self::Int(i)) => {
-                f.is_finite() && float_eq(*i as f64, *f)
+                int_float_cmp(*i, *f).is_eq()
             }
             (Self::BigInt(x), Self::BigInt(y)) => x == y,
             (Self::Int(i), Self::BigInt(b)) | (Self::BigInt(b), Self::Int(i)) => {
                 **b == BigInt::from(*i)
             }
             (Self::BigInt(i), Self::Float(f)) | (Self::Float(f), Self::BigInt(i)) => {
-                f.is_finite() && float_eq(i.to_f64().unwrap(), *f)
+                big_float_cmp(i, *f).is_eq()
             }
             (Self::Float(x), Self::Float(y)) => float_eq(*x, *y),
             (Self::Dec(x), Self::Dec(y)) if Rc::ptr_eq(x, y) => true,
@@ -357,19 +389,38 @@ impl Ord for Num {
         match (self, other) {
             (Self::Int(x), Self::Int(y)) => x.cmp(y),
             (Self::Int(x), Self::BigInt(y)) => BigInt::from(*x).cmp(y),
-            (Self::Int(i), Self::Float(f)) => float_cmp(*i as f64, *f),
+            (Self::Int(i), Self::Float(f)) => int_float_cmp(*i, *f),
             (Self::BigInt(x), Self::Int(y)) => (**x).cmp(&BigInt::from(*y)),
             (Self::BigInt(x), Self::BigInt(y)) => x.cmp(y),
-            // BigInt::to_f64 always yields Some, large values become f64::INFINITY
-            (Self::BigInt(x), Self::Float(y)) => float_cmp(x.to_f64().unwrap(), *y),
-            (Self::Float(f), Self::Int(i)) => float_cmp(*f, *i as f64),
-            (Self::Float(x), Self::BigInt(y)) => float_cmp(*x, y.to_f64().unwrap()),
+            (Self::BigInt(i), Self::Float(f)) => big_float_cmp(i, *f),
+            (Self::Float(f), Self::Int(i)) => int_float_cmp(*i, *f).reverse(),
+            (Self::Float(f), Self::BigInt(i)) => big_float_cmp(i, *f).reverse(),
             (Self::Float(x), Self::Float(y)) => float_cmp(*x, *y),
             (Self::Dec(x), Self::Dec(y)) if Rc::ptr_eq(x, y) => Ordering::Equal,
             (Self::Dec(n), y) => Self::from_dec_str(n).cmp(y),
             (x, Self::Dec(n)) => x.cmp(&Self::from_dec_str(n)),
         }
     }
+}
+
+/// Compare an integer with a float by their exact values.
+///
+/// Comparing them as floats rounds integers beyond 2^53, such that
+/// distinct integers equal the same float and equality is not transitive.
+/// Then, sorting may panic and object lookups may find any of several keys.
+fn int_float_cmp(i: isize, f: f64) -> Ordering {
+    // rounding `i` preserves order, so what remains is to compare integers that round to `f`;
+    // such an `f` is an integer of magnitude at most 2^63, so casting it is exact
+    float_cmp(i as f64, f).then_with(|| (i as i128).cmp(&(f as i128)))
+}
+
+fn big_float_cmp(i: &BigInt, f: f64) -> Ordering {
+    // BigInt::to_f64 always yields Some, large values become f64::INFINITY
+    float_cmp(i.to_f64().unwrap(), f).then_with(|| match BigInt::from_f64(f) {
+        Some(f) => i.cmp(&f),
+        // `i` is finite and `f` is infinite
+        None => float_cmp(0., f),
+    })
 }
 
 fn float_eq(left: f64, right: f64) -> bool {
