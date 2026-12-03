@@ -61,7 +61,12 @@ fn range<V: ValT>(mut from: ValX<V>, to: V, by: V) -> impl Iterator<Item = ValX<
             Less => x > to,
             Equal => x != to,
         }
-        .then(|| core::mem::replace(&mut from, (x + by.clone()).map_err(Exn::from))),
+        .then(|| {
+            let next = (x + by.clone()).map_err(Exn::from);
+            // rounding may absorb a nonzero step, which would yield `from` forever, so end the range
+            let stuck = cmp != Equal && matches!((&next, &from), (Ok(next), Ok(x)) if next == x);
+            core::mem::replace(&mut from, if stuck { Ok(to.clone()) } else { next })
+        }),
         e @ Err(_) => {
             // return None after the error
             from = Ok(to.clone());

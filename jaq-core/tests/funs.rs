@@ -68,6 +68,12 @@ yields!(range_in, "[limit(3; range(0; -1/0; -1))]", [0, -1, -2]);
 // here, we diverge from jq, which just returns the empty list
 yields!(range_pz, "[limit(3; range(0; 6; 0))]", json!([0, 0, 0]));
 yields!(range_nz, "[limit(3; range(0; -6; 0))]", json!([0, 0, 0]));
+// rounding absorbs the step, where jq yields the first number forever
+yields!(
+    range_absorbed,
+    "[range(9007199254740992; 9007199254740993, 9007199254740994; 1.0)]",
+    [9007199254740992i64, 9007199254740992i64]
+);
 
 yields!(
     path_value,
