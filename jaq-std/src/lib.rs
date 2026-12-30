@@ -168,8 +168,11 @@ trait ValTx: ValT + Sized {
     }
 
     fn try_as_f64(&self) -> Result<f64, Error<Self>> {
-        self.as_f64()
-            .ok_or_else(|| Error::typ(self.clone(), "number"))
+        // the sign of a NaN depends on the CPU that produced it, so
+        // keep it from math functions, where `copysign` would expose it
+        let nan = f64::from_bits(0x7ff8 << 48);
+        let f = self.as_f64().map(|f| if f.is_nan() { nan } else { f });
+        f.ok_or_else(|| Error::typ(self.clone(), "number"))
     }
 
     /// Apply a function to an array.

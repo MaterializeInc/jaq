@@ -259,6 +259,11 @@ For example:
 ::: Compatibility
 In `jq`, `range/1` and `range/2` are more restrictive versions of `range/3`
 that prohibit non-numeric arguments.
+
+In `jaq`, a range ends when adding a nonzero `$step` does not change the value,
+which happens when floats are too coarse for the step; i.e.
+`range(9007199254740992; 9007199254740994; 1.0) --> 9007199254740992`.
+In `jq`, such a range yields the same value forever.
 :::
 
 ::: Advanced

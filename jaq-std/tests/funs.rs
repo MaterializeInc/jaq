@@ -140,6 +140,13 @@ yields!(
     [10.0, 11.0, 12.0, 13.0, 7.0, 8.0, 8.0, 9.0]
 );
 
+// x86 and ARM yield NaNs of opposite sign for `0 / 0`
+yields!(
+    copysign_nan,
+    "[nan, -nan, infinite - infinite] | map(copysign(1; .))",
+    [1.0, 1.0, 1.0]
+);
+
 #[test]
 #[allow(clippy::zero_prefixed_literal)]
 fn regex() {
